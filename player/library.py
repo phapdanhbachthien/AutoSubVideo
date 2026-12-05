@@ -32,6 +32,11 @@ def source_title(uri):
     return unquote(urlparse(uri).path.rstrip('/').rsplit('/', 1)[-1]) or uri
 
 
+def filename_sort_key(name):
+    parts = re.split(r'(\d+)', name.casefold())
+    return tuple(int(part) if index % 2 else part for index, part in enumerate(parts))
+
+
 class Playlist:
     def __init__(self):
         self.items = []
@@ -62,7 +67,7 @@ class Playlist:
 
     def sort(self, mode):
         if mode in ('name', 'name_desc'):
-            self.reorder(sorted(self.items, key=lambda uri: source_title(uri).casefold(),
+            self.reorder(sorted(self.items, key=lambda uri: filename_sort_key(source_title(uri)),
                                 reverse=mode == 'name_desc'))
         else:
             self.reorder(list(self.insertion_order)[::(-1 if mode == 'newest' else 1)])

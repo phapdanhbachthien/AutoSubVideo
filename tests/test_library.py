@@ -48,6 +48,19 @@ class LibraryTests(unittest.TestCase):
         playlist.sort('oldest')
         self.assertEqual(playlist.items[-3:], [first, second, third])
 
+    def test_sort_uses_numbers_in_original_filenames(self):
+        playlist = Playlist()
+        playlist.add(['10.mp3', 'Tập 10.mp3', '2.mp3', '1.mp3', 'Tập 2.mp3'])
+        original = playlist.items.copy()
+        playlist.select(0)
+        playlist.sort('name')
+        self.assertEqual(playlist.items, [original[i] for i in [3, 2, 0, 4, 1]])
+        self.assertEqual(playlist.current, original[0])
+        playlist.sort('name_desc')
+        self.assertEqual(playlist.items, [original[i] for i in [1, 4, 0, 2, 3]])
+        playlist.sort('oldest')
+        self.assertEqual(playlist.items, original)
+
     def test_shuffle_visits_each_track_then_stops_and_previous_uses_history(self):
         p = Playlist()
         p.add(['1.wav', '2.wav', '3.wav', '4.wav'])

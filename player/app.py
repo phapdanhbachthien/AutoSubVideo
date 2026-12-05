@@ -11,18 +11,26 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFrame, QLabe
     QVBoxLayout, QHBoxLayout, QGridLayout, QSplitter, QSlider, QComboBox, QListWidget,
     QListWidgetItem, QLineEdit, QFileDialog, QMessageBox, QInputDialog, QStackedLayout,
     QAbstractItemView, QStyle, QSpinBox, QDialog, QFormLayout, QFileSystemModel,
-    QListView, QTreeView, QMenu, QToolButton)
+    QListView, QTreeView)
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaMetaData
 from PySide6.QtMultimediaWidgets import QVideoWidget
 
 from . import APP_NAME, VERSION
 from .library import (Playlist, MEDIA_EXTENSIONS, SEEK_SECONDS, seek_target, time_label,
-                      source_title, read_playlist, write_playlist, read_srt, caption_text)
+                      filename_sort_key, source_title, read_playlist, write_playlist, read_srt, caption_text)
 from .resume import read_resume, write_resume
 from .theme import STYLE as CYBER_STYLE, CyberBackground, CyberPanel
 from .audio import SoftwareAudioOutput
 
 ASSETS=Path(__file__).resolve().parent.parent/'assets'
+
+
+PLAYLIST_SORT_MODES = (
+    ('name', 'Tên A–Z'),
+    ('name_desc', 'Tên Z–A'),
+    ('oldest', 'Thêm trước → sau'),
+    ('newest', 'Thêm sau → trước'),
+)
 
 
 class MusicPanel(QWidget):
@@ -253,18 +261,9 @@ class MainWindow(QMainWindow):
         self._button('Bỏ chọn', self.remove_selected, list_buttons, 'Chỉ bỏ khỏi playlist, không xóa tệp trên máy')
         self._button('Xóa DS', self.clear_queue, list_buttons)
         side.addLayout(list_buttons)
-        sort_button = QToolButton()
-        sort_button.setText('Sắp xếp')
-        sort_button.setPopupMode(QToolButton.InstantPopup)
-        sort_menu = QMenu(sort_button)
-        for label, mode in (
-            ('Tên A–Z', 'name'), ('Tên Z–A', 'name_desc'),
-            ('Thêm trước → sau', 'oldest'), ('Thêm sau → trước', 'newest'),
-        ):
-            sort_menu.addAction(label, lambda mode=mode: self.sort_playlist(mode))
-        sort_button.setMenu(sort_menu)
-        side.addWidget(sort_button)
-
+        self.sort_mode_index = -1
+        self.sort_button = self._button('Sắp xếp', self.cycle_playlist_sort, side,
+                                        'Bấm để chuyển qua 4 kiểu sắp xếp')
         self.splitter.addWidget(self.list_panel)
         self.splitter.setSizes([900, 320])
         outer.addWidget(self.splitter, 1)
@@ -348,7 +347,7 @@ class MainWindow(QMainWindow):
         self._action(file, 'Thoát', self.close, 'Alt+F4')
         playback = self.menuBar().addMenu('Phát')
         self._action(playback, 'Đi đến thời gian…', self.go_to, 'Ctrl+G')
-        self._action(playback, 'Sắp xếp playlist A–Z', lambda: self.sort_playlist())
+        self._action(playback, 'Đổi kiểu sắp xếp danh sách', self.cycle_playlist_sort)
         self.remember = self._action(playback, 'Nhớ playlist và vị trí xem', lambda: None, checkable=True)
         self.remember.setChecked(True)
         self.track_menu = self.menuBar().addMenu('Âm thanh / phụ đề')
@@ -589,7 +588,7 @@ class MainWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, 'Chọn thư mục nhạc / video', self.last_directory())
         if folder:
             self.remember_directory(folder)
-            files = sorted((p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTENSIONS), key=lambda p: p.name.casefold())
+            files = sorted((p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTENSIONS), key=lambda p: filename_sort_key(p.name))
             self.add_sources(files, autoplay=not self.player.source().isValid())
             self.statusBar().showMessage(f'Đã thêm {len(files)} tệp trong thư mục.')
 
@@ -621,6 +620,12 @@ class MainWindow(QMainWindow):
         self.subtitle.clear()
         self.now.setText('Chưa có tệp — kéo nhạc hoặc video vào cửa sổ')
         self.refresh_list()
+
+    def cycle_playlist_sort(self):
+        self.sort_mode_index = (self.sort_mode_index + 1) % len(PLAYLIST_SORT_MODES)
+        mode, label = PLAYLIST_SORT_MODES[self.sort_mode_index]
+        self.sort_playlist(mode)
+        self.sort_button.setText(f'Sắp xếp · {label}')
 
     def sort_playlist(self, mode='name'):
         self.queue.sort(mode)
@@ -798,7 +803,7 @@ class MainWindow(QMainWindow):
         urls = event.mimeData().urls()
         for url in urls:
             if url.isLocalFile() and Path(url.toLocalFile()).is_dir():
-                paths.extend(p for p in sorted(Path(url.toLocalFile()).iterdir()) if p.is_file() and p.suffix.lower() in MEDIA_EXTENSIONS)
+                paths.extend(p for p in sorted(Path(url.toLocalFile()).iterdir(), key=lambda p: filename_sort_key(p.name)) if p.is_file() and p.suffix.lower() in MEDIA_EXTENSIONS)
             else:
                 paths.append(url.toString())
         self.add_sources(paths, autoplay=len(urls) > 1 or not self.player.source().isValid())
