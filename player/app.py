@@ -10,12 +10,14 @@ from PySide6.QtGui import QAction, QKeySequence, QFont, QImage, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFrame, QLabel, QPushButton,
     QVBoxLayout, QHBoxLayout, QGridLayout, QSplitter, QSlider, QComboBox, QListWidget,
     QListWidgetItem, QLineEdit, QFileDialog, QMessageBox, QInputDialog, QStackedLayout,
-    QAbstractItemView, QStyle, QSpinBox, QDialog, QFormLayout)
+    QAbstractItemView, QStyle, QSpinBox, QDialog, QFormLayout, QFileSystemModel,
+    QListView, QTreeView, QMenu, QToolButton)
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaMetaData
 from PySide6.QtMultimediaWidgets import QVideoWidget
 
+from . import APP_NAME, VERSION
 from .library import (Playlist, MEDIA_EXTENSIONS, SEEK_SECONDS, seek_target, time_label,
-                      normalize_source, source_title, read_playlist, write_playlist, read_srt, caption_text)
+                      source_title, read_playlist, write_playlist, read_srt, caption_text)
 from .resume import read_resume, write_resume
 from .theme import STYLE as CYBER_STYLE, CyberBackground, CyberPanel
 from .audio import SoftwareAudioOutput
@@ -111,10 +113,42 @@ class CaptionOverlay(QLabel):
         self.setText('')
 
 
+class MediaFileDialog(QFileDialog):
+    """Keep selection order across clicks in either file view."""
+
+    def __init__(self, parent, directory, filters):
+        super().__init__(parent)
+        self.setOption(QFileDialog.DontUseNativeDialog)
+        self.setWindowTitle('Mở nhạc / video')
+        self.setDirectory(directory)
+        self.setNameFilter(filters)
+        self.setFileMode(QFileDialog.ExistingFiles)
+        self.selection_order = []
+        for view in (self.findChild(QListView, 'listView'), self.findChild(QTreeView, 'treeView')):
+            view.selectionModel().selectionChanged.connect(self.record_selection)
+
+    def record_selection(self, selected, deselected):
+        for index in deselected.indexes():
+            if index.column() == 0:
+                path = index.data(QFileSystemModel.FilePathRole)
+                if path in self.selection_order:
+                    self.selection_order.remove(path)
+        for index in selected.indexes():
+            if index.column() == 0:
+                path = index.data(QFileSystemModel.FilePathRole)
+                if path and path not in self.selection_order:
+                    self.selection_order.append(path)
+
+    def ordered_files(self):
+        files = self.selectedFiles()
+        order = {path: index for index, path in enumerate(self.selection_order)}
+        return sorted(files, key=lambda path: order.get(path, len(order)))
+
+
 class MainWindow(QMainWindow):
-    def __init__(self, settings=None):
+    def __init__(self, settings=None, *, restore_playback=True):
         super().__init__()
-        self.setWindowTitle('Thiện Media Player // Cyber Edition')
+        self.setWindowTitle(f'{APP_NAME} v{VERSION}')
         self.setWindowIcon(QIcon(str(ASSETS/'app-icon.ico')))
         self.resize(1260, 830)
         self.setMinimumSize(960, 680)
@@ -133,7 +167,7 @@ class MainWindow(QMainWindow):
         self._connect()
         self.setStyleSheet(CYBER_STYLE)
         self.audio.setVolume(.7)
-        self.restore()
+        self.restore(playback=restore_playback)
         self.resume_timer = QTimer(self)
         self.resume_timer.setInterval(5000)
         self.resume_timer.timeout.connect(self.save_session)
@@ -159,8 +193,8 @@ class MainWindow(QMainWindow):
         logo=QLabel()
         logo.setPixmap(QPixmap(str(ASSETS/'app-icon.png')).scaled(42,42,Qt.KeepAspectRatio,Qt.SmoothTransformation))
         head.addWidget(logo)
-        brand = QLabel('THIỆN // CYBER PLAYER')
-        brand.setStyleSheet('font-size: 23px; font-weight: 700; color: #49f3fa; letter-spacing: 2px;')
+        brand = QLabel(f'{APP_NAME} v{VERSION}')
+        brand.setStyleSheet('font-size: 17px; font-weight: 700; color: #49f3fa;')
         head.addWidget(brand)
         self.quality = QLabel('FULL HD · 4K · 8K')
         self.quality.setStyleSheet('color: #fa78c5; border: 1px solid #68345d; background: #1d122a; padding: 6px 10px;')
@@ -219,6 +253,18 @@ class MainWindow(QMainWindow):
         self._button('Bỏ chọn', self.remove_selected, list_buttons, 'Chỉ bỏ khỏi playlist, không xóa tệp trên máy')
         self._button('Xóa DS', self.clear_queue, list_buttons)
         side.addLayout(list_buttons)
+        sort_button = QToolButton()
+        sort_button.setText('Sắp xếp')
+        sort_button.setPopupMode(QToolButton.InstantPopup)
+        sort_menu = QMenu(sort_button)
+        for label, mode in (
+            ('Tên A–Z', 'name'), ('Tên Z–A', 'name_desc'),
+            ('Thêm trước → sau', 'oldest'), ('Thêm sau → trước', 'newest'),
+        ):
+            sort_menu.addAction(label, lambda mode=mode: self.sort_playlist(mode))
+        sort_button.setMenu(sort_menu)
+        side.addWidget(sort_button)
+
         self.splitter.addWidget(self.list_panel)
         self.splitter.setSizes([900, 320])
         outer.addWidget(self.splitter, 1)
@@ -302,7 +348,7 @@ class MainWindow(QMainWindow):
         self._action(file, 'Thoát', self.close, 'Alt+F4')
         playback = self.menuBar().addMenu('Phát')
         self._action(playback, 'Đi đến thời gian…', self.go_to, 'Ctrl+G')
-        self._action(playback, 'Sắp xếp playlist A–Z', self.sort_playlist)
+        self._action(playback, 'Sắp xếp playlist A–Z', lambda: self.sort_playlist())
         self.remember = self._action(playback, 'Nhớ playlist và vị trí xem', lambda: None, checkable=True)
         self.remember.setChecked(True)
         self.track_menu = self.menuBar().addMenu('Âm thanh / phụ đề')
@@ -351,11 +397,18 @@ class MainWindow(QMainWindow):
         if self.subtitle.text():self.subtitle.raise_()
 
     def add_sources(self, sources, autoplay=False):
-        sources = list(sources)
-        self.queue.add(sources)
+        batch = []
+        if autoplay:
+            batch = self.queue.add_for_playback(sources)
+            if len(batch) > 1:
+                self.shuffle.setChecked(False)
+                if self.repeat.currentIndex() == 2:
+                    self.repeat.setCurrentIndex(0)
+        else:
+            self.queue.add(sources)
         self.refresh_list()
-        if autoplay and sources:
-            self.play_index(self.queue.items.index(normalize_source(sources[0])))
+        if batch:
+            self.play_index(self.queue.items.index(batch[0]))
 
     def refresh_list(self):
         self.list.blockSignals(True)
@@ -396,6 +449,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue('remember', self.remember.isChecked())
         self.settings.setValue('playlist', json.dumps(self.queue.items if self.remember.isChecked() else []))
         self.settings.setValue('index', self.queue.index)
+        self.settings.setValue('insertion_order', json.dumps(list(self.queue.insertion_order) if self.remember.isChecked() else []))
         self.settings.sync()
 
     def apply_resume(self):
@@ -513,14 +567,28 @@ class MainWindow(QMainWindow):
         self.audio.setMuted(not self.audio.isMuted())
         self.mute.setText('Đang tắt tiếng' if self.audio.isMuted() else 'Âm thanh')
 
+    def last_directory(self):
+        path = self.settings.value('last_directory', '', type=str)
+        return path if path and Path(path).is_dir() else str(Path.home())
+
+    def remember_directory(self, directory):
+        self.settings.setValue('last_directory', str(directory))
+        self.settings.sync()
+
     def open_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, 'Mở nhạc / video', '', 'Media (' + ' '.join('*'+e for e in sorted(MEDIA_EXTENSIONS)) + ');;Tất cả (*)')
-        if paths:
-            self.add_sources(paths, autoplay=True)
+        filters = 'Media (' + ' '.join('*'+e for e in sorted(MEDIA_EXTENSIONS)) + ');;Tất cả (*)'
+        dialog = MediaFileDialog(self, self.last_directory(), filters)
+        if dialog.exec():
+            paths = dialog.ordered_files()
+            if paths:
+                self.remember_directory(Path(paths[0]).parent)
+                self.add_sources(paths, autoplay=True)
+        dialog.deleteLater()
 
     def open_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, 'Chọn thư mục nhạc / video')
+        folder = QFileDialog.getExistingDirectory(self, 'Chọn thư mục nhạc / video', self.last_directory())
         if folder:
+            self.remember_directory(folder)
             files = sorted((p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTENSIONS), key=lambda p: p.name.casefold())
             self.add_sources(files, autoplay=not self.player.source().isValid())
             self.statusBar().showMessage(f'Đã thêm {len(files)} tệp trong thư mục.')
@@ -554,8 +622,8 @@ class MainWindow(QMainWindow):
         self.now.setText('Chưa có tệp — kéo nhạc hoặc video vào cửa sổ')
         self.refresh_list()
 
-    def sort_playlist(self):
-        self.queue.reorder(sorted(self.queue.items, key=lambda uri: source_title(uri).casefold()))
+    def sort_playlist(self, mode='name'):
+        self.queue.sort(mode)
         self.refresh_list()
 
     def load_playlist(self):
@@ -693,7 +761,7 @@ class MainWindow(QMainWindow):
             return True
         if event.type() == QEvent.KeyPress and QApplication.activeWindow() == self:
             focus = QApplication.focusWidget()
-            if isinstance(focus, (QLineEdit, QComboBox, QSpinBox)):
+            if isinstance(focus, (QLineEdit, QSpinBox)):
                 return super().eventFilter(watched, event)
             key, mods = event.key(), event.modifiers()
             if key in (Qt.Key_Left, Qt.Key_Right):
@@ -716,7 +784,8 @@ class MainWindow(QMainWindow):
                     self.toggle_fullscreen()
                     return True
                 if key in actions:
-                    actions[key]()
+                    if key != Qt.Key_Space or not event.isAutoRepeat():
+                        actions[key]()
                     return True
         return super().eventFilter(watched, event)
 
@@ -726,36 +795,37 @@ class MainWindow(QMainWindow):
 
     def dropEvent(self, event):
         paths = []
-        for url in event.mimeData().urls():
+        urls = event.mimeData().urls()
+        for url in urls:
             if url.isLocalFile() and Path(url.toLocalFile()).is_dir():
                 paths.extend(p for p in sorted(Path(url.toLocalFile()).iterdir()) if p.is_file() and p.suffix.lower() in MEDIA_EXTENSIONS)
             else:
                 paths.append(url.toString())
-        self.add_sources(paths, autoplay=not self.player.source().isValid())
+        self.add_sources(paths, autoplay=len(urls) > 1 or not self.player.source().isValid())
         event.acceptProposedAction()
 
-    def restore(self):
+    def restore(self, *, playback=True):
         try:
             self.volume.setValue(max(0, min(500, int(self.settings.value('volume', 70)))))
             self.remember.setChecked(str(self.settings.value('remember', 'true')).lower() == 'true')
             if self.remember.isChecked():
-                self.add_sources(json.loads(self.settings.value('playlist', '[]')))
+                items = json.loads(self.settings.value('playlist', '[]'))
+                self.add_sources(items)
+                insertion_order = json.loads(self.settings.value('insertion_order', '[]'))
+                added = {uri: None for uri in insertion_order if uri in self.queue.insertion_order}
+                self.queue.insertion_order = added | self.queue.insertion_order
                 self.queue.select(int(self.settings.value('index', -1)))
                 self.list.setCurrentRow(self.queue.index)
-                if self.queue.items and 0 <= self.queue.index < len(self.queue.items):
-                    self.play_uri(self.queue.items[self.queue.index])
+                if playback and self.queue.current:
+                    self.play_uri(self.queue.current)
         except (ValueError, TypeError):
             self.statusBar().showMessage('Đã bỏ qua cài đặt cũ không hợp lệ.')
 
     def closeEvent(self, event):
         self.subtitle.hide()
         self.resume_timer.stop()
-        self.save_position()
         self.settings.setValue('volume', self.volume.value())
-        self.settings.setValue('remember', self.remember.isChecked())
-        self.settings.setValue('playlist', json.dumps(self.queue.items if self.remember.isChecked() else []))
-        self.settings.setValue('index', self.queue.index)
-        self.settings.sync()
+        self.save_session()
         self.audio.reset()
         self.player.stop()
         QApplication.instance().removeEventFilter(self)
@@ -772,12 +842,13 @@ def main():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('BachThien.MediaPlayer.Cyber')
     app = QApplication(sys.argv)
     app.setWindowIcon(QIcon(str(ASSETS/'app-icon.ico')))
-    app.setApplicationName('Thiện Media Player')
-    app.setApplicationDisplayName('Thiện Media Player')
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(f'{APP_NAME} v{VERSION}')
+    app.setApplicationVersion(VERSION)
     app.setOrganizationName('BachThien')
-    window = MainWindow()
-    window.show()
     paths = [arg for arg in sys.argv[1:] if not arg.startswith('-')]
+    window = MainWindow(restore_playback=not paths)
+    window.show()
     if paths:
         window.add_sources(paths, autoplay=True)
     sys.exit(app.exec())

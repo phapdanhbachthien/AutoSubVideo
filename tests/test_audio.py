@@ -36,14 +36,29 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(processor.process(array('f',[.2,-.2]).tobytes(),format_for()),b'\0'*8)
         self.assertEqual(processor.process(bytes([255,0,200,50]),format_for(QAudioFormat.UInt8)),bytes([128]*4))
 
-    def test_rate_processing_preserves_duration_ratio_and_channel_alignment(self):
-        data=array('f',[.1,-.1]*4800).tobytes()
-        for rate in [.25,.5,2,4]:
-            processor=GainProcessor();processor.rate=rate
-            output=processor.process(data,format_for())
-            frames=len(output)//8
-            self.assertAlmostEqual(frames,4800/rate,delta=5)
-            self.assertEqual(len(output)%8,0)
+    def test_rate_processing_preserves_pitch_duration_and_channels(self):
+        fmt = format_for()
+        frequency = 440
+        frame_count = 48000
+        samples = array('f')
+        for index in range(frame_count):
+            value = .1 * math.sin(2 * math.pi * frequency * index / fmt.sampleRate())
+            samples.extend((value, -value))
+        for rate in [.25, .5, .75, 1, 1.25, 2, 4]:
+            with self.subTest(rate=rate):
+                processor = GainProcessor()
+                processor.rate = rate
+                result = array('f')
+                for start in range(0, len(samples), 2048):
+                    result.frombytes(processor.process(samples[start:start+2048].tobytes(), fmt))
+                result.frombytes(processor.process(b'', fmt, final=True))
+                self.assertAlmostEqual(len(result)//2, frame_count/rate, delta=fmt.sampleRate()*.07)
+                left, right = result[::2], result[1::2]
+                self.assertLess(max(abs(a+b) for a, b in zip(left, right)), .001)
+                middle = left[len(left)//4:3*len(left)//4]
+                crossings = sum(a <= 0 < b for a, b in zip(middle, middle[1:]))
+                measured = crossings*fmt.sampleRate()/len(middle)
+                self.assertAlmostEqual(measured, frequency, delta=12)
 
     def test_ring_seek_flush_does_not_replay_old_audio(self):
         ring=AudioRing()

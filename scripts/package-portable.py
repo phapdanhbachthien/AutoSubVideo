@@ -10,6 +10,10 @@ import json
 import shutil
 import struct
 import zipfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from player import APP_NAME, VERSION
 
 
 def pe(path):
@@ -99,7 +103,7 @@ def main():
         shutil.copyfile(root/name,output/name)
     (output/'Kiem-tra.cmd').write_bytes(b'@echo off\r\ncd /d "%~dp0"\r\n"python\\python.exe" "diagnose.py"\r\npause\r\n')
     (output/'HUONG-DAN.txt').write_text(
-        'THIỆN MEDIA PLAYER — Windows 10/11 x64\n\n'
+        f'{APP_NAME} v{VERSION} — Windows 10/11 x64\n\n'
         'Giải nén TOÀN BỘ ZIP, mở ThienMediaPlayer.exe. Không cần cài Python riêng.\n'
         'Giữ thư mục python và player cạnh executable.\n'
         'Mở tệp / thư mục hoặc kéo thả nhạc, video. Space: phát/tạm dừng; F11: toàn màn hình.\n'
@@ -113,7 +117,7 @@ def main():
         if path.suffix.lower() in ('.exe','.dll','.pyd'):
             if pe(path)[0]!=0x8664:raise ValueError('Unexpected native architecture: '+str(path))
             checked+=1
-    (output/'windows-package.json').write_text(json.dumps(dict(application='ThienMediaPlayer',
+    (output/'windows-package.json').write_text(json.dumps(dict(application=APP_NAME, version=VERSION,
         platform='Windows x64',windows_execution_tested=False,pe_files_verified=checked,packages=packages),indent=2),encoding='utf-8')
     print(f'Portable prepared; {checked} AMD64 native files checked.',flush=True)
 

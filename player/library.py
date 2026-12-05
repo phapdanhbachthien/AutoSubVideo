@@ -35,6 +35,7 @@ def source_title(uri):
 class Playlist:
     def __init__(self):
         self.items = []
+        self.insertion_order = {}
         self.index = -1
         self.history = []
         self.visited = set()
@@ -48,7 +49,23 @@ class Playlist:
             uri = normalize_source(value)
             if uri not in self.items:
                 self.items.append(uri)
+                self.insertion_order[uri] = None
                 self.visited.clear()
+
+    def add_for_playback(self, values):
+        batch = list(dict.fromkeys(map(normalize_source, values)))
+        self.add(batch)
+        if len(batch) > 1:
+            selected = set(batch)
+            self.reorder([uri for uri in self.items if uri not in selected] + batch)
+        return batch
+
+    def sort(self, mode):
+        if mode in ('name', 'name_desc'):
+            self.reorder(sorted(self.items, key=lambda uri: source_title(uri).casefold(),
+                                reverse=mode == 'name_desc'))
+        else:
+            self.reorder(list(self.insertion_order)[::(-1 if mode == 'newest' else 1)])
 
     def select(self, index):
         if not 0 <= index < len(self.items):
@@ -84,7 +101,11 @@ class Playlist:
 
     def remove(self, rows):
         previous, old = self.current, self.index
-        self.items = [value for i, value in enumerate(self.items) if i not in set(rows)]
+        removed = set(rows)
+        for index in removed:
+            if 0 <= index < len(self.items):
+                self.insertion_order.pop(self.items[index])
+        self.items = [value for i, value in enumerate(self.items) if i not in removed]
         self.index = self.items.index(previous) if previous in self.items else min(old, len(self.items)-1)
         self.history.clear()
         self.visited.clear()

@@ -1,21 +1,20 @@
-# Thiện Media Player // Cyber Edition
+# Bách Thiện Xuyên Không Vạn Giới MP3 MP4 v0.4.0
 
-[Tải Windows EXE portable (~217 MB)](https://github.com/phapdanhbachthien/AutoSubVideo/releases/download/thien-media-player-cyber-v0.3.1-preview/ThienMediaPlayer-Cyber-v0.3.1-Windows-x64.zip) · [Mã nguồn ZIP](https://github.com/phapdanhbachthien/AutoSubVideo/releases/download/thien-media-player-cyber-v0.3.1-preview/ThienMediaPlayer-Cyber-v0.3.1-source.zip) · [Ảnh giao diện](https://github.com/phapdanhbachthien/AutoSubVideo/releases/download/thien-media-player-cyber-v0.3.1-preview/ThienMediaPlayer-Cyber-v0.3.1-preview.png)
+[Tải Windows x64 portable](https://github.com/phapdanhbachthien/AutoSubVideo/releases/download/bach-thien-xuyen-khong-van-gioi-v0.4.0/BachThienXuyenKhongVanGioi-MP3-MP4-v0.4.0-Windows-x64.zip)
 
 Ứng dụng Windows riêng để nghe nhạc và xem video, không phụ thuộc AutoSubVideo. Giao diện cyberpunk tiếng Việt: nền lưới đen tím, neon cyan/hồng, khung vát góc và nút phát vàng neon. Qt 6 / FFmpeg xử lý media; hiệu ứng giao diện tĩnh không che vùng video.
 
-## Bản 0.3.1
+## Bản 0.4.0
 
-- Sửa đúng tên **Thiện**, gồm tiêu đề cửa sổ, giao diện và thông tin file EXE.
-- Thêm logo dựa trên ảnh Bách Thiện Audio người dùng cung cấp: header, màn hình nhạc, icon cửa sổ/taskbar và icon nhúng trong EXE.
-- Âm lượng lên đến 500% bằng xử lý PCM trước QAudioSink; không dùng mẹo đổi nhãn thanh trượt bị Qt chặn ở 100%.
-- Tín hiệu nhỏ giữ đúng gain x5; đỉnh lớn được nén mềm để tránh tràn mẫu. Mức 500% không thể khiến mọi nguồn đều nghe to gấp 5 lần vì giới hạn đỉnh và thiết bị.
-- Tốc độ phát dùng lấy mẫu lại trong đường PCM, có thể thay đổi cao độ. Bản này chưa có time-stretch giữ cao độ.
+- Hộp thoại mở tệp và thư mục dùng lại đường dẫn gần nhất qua các lần chạy.
+- Khi chọn nhiều tệp, ứng dụng chỉ mở tệp đầu tiên rồi tự chuyển qua các tệp còn lại theo thứ tự chọn.
+- Nút **Sắp xếp** trong danh sách cho phép xếp theo tên hoặc thứ tự thêm, theo cả hai chiều.
+- Bộ lọc FFmpeg `atempo` giữ cao độ khi đổi tốc độ phát từ 0,25× đến 4×.
 
 ## Chức năng
 
 - Phát/tạm dừng/dừng; chuyển bài trước/sau; mở nhiều tệp hoặc cả thư mục; kéo thả.
-- Danh sách phát: tìm kiếm, kéo để đổi thứ tự, bỏ mục, xóa danh sách, sắp xếp A–Z, lưu/mở M3U/M3U8 UTF-8. Bỏ khỏi playlist không xóa tệp trên máy.
+- Danh sách phát: tìm kiếm, kéo để đổi thứ tự, bỏ mục, xóa danh sách, sắp xếp theo tên hoặc thứ tự thêm, lưu/mở M3U/M3U8 UTF-8. Bỏ khỏi playlist không xóa tệp trên máy.
 - **Tua tiến và lùi: 5 giây, 10 giây, 30 giây, 1 phút, 5 phút, 10 phút**. Thanh tua kéo/nhấp; đi đến số giây cụ thể.
 - Phát ngẫu nhiên, lặp danh sách hoặc một bài; tự chuyển bài khi hết; nhớ playlist và vị trí xem (có thể tắt).
 - Âm lượng **0–500%** bằng khuếch đại PCM thật, giới hạn đỉnh mềm chống tràn mẫu, tắt tiếng; tốc độ 0,25×–4×. `Ctrl+0` đưa âm lượng về 100%.
@@ -33,7 +32,7 @@ Các định dạng thông dụng: MP4/MKV/MOV/AVI/WebM/WMV/MPEG/TS; MP3/FLAC/WA
 
 ## Dùng gói Windows portable
 
-1. Giải nén toàn bộ `ThienMediaPlayer-Cyber-v0.3.1-Windows-x64.zip`.
+1. Giải nén toàn bộ `BachThienXuyenKhongVanGioi-MP3-MP4-v0.4.0-Windows-x64.zip`.
 2. Mở `ThienMediaPlayer.exe`. Giữ thư mục `python` và `player` cạnh file EXE; không cần cài Python riêng.
 3. Bấm **Mở tệp**, **Mở thư mục** hoặc kéo nhạc/video vào cửa sổ. Playlist mở bài bằng nhấp đôi hoặc Enter.
 4. Nếu có lỗi khởi động, chạy `Kiem-tra.cmd`; kết quả ở `diagnostics.json`. Log ở `%LOCALAPPDATA%\ThienMediaPlayer\logs\startup.log`.
@@ -78,7 +77,7 @@ Build PyInstaller trên máy Windows:
 powershell -File scripts\build-windows.ps1
 ```
 
-Hoặc dùng `scripts/package-portable.py` với Windows CPython 3.12 x64, 4 wheel PySide6/shiboken6 Windows và launcher native được biên dịch từ `scripts/windows-launcher.c`. Builder kiểm tra hash RECORD của wheel, kiến trúc PE và từ chối ghi đè thư mục đầu ra. Các thư viện Qt có mặt đầy đủ để tránh bỏ nhầm plugin codec.
+Hoặc dùng `scripts/package-portable.py` với Windows CPython 3.12 x64, các wheel PySide6/shiboken6 và PyAV cho Windows và launcher native được biên dịch từ `scripts/windows-launcher.c`. Builder kiểm tra hash RECORD của wheel, kiến trúc PE và từ chối ghi đè thư mục đầu ra. Các thư viện Qt có mặt đầy đủ để tránh bỏ nhầm plugin codec.
 
 ## Kiểm thử
 

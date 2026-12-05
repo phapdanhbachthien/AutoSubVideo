@@ -32,6 +32,22 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(p.current, current)
         self.assertTrue(p.remove([p.index]))
 
+    def test_selected_batch_and_sort_preserve_current_and_insertion_order(self):
+        playlist = Playlist()
+        playlist.add(['already.mp3', 'first.mp3'])
+        first, second, third = playlist.add_for_playback(['first.mp3', 'z.mp3', 'b.mp3'])
+        self.assertEqual(playlist.items[-3:], [first, second, third])
+        self.assertEqual(playlist.select(1), first)
+        self.assertEqual(playlist.advance(automatic=True), second)
+        self.assertEqual(playlist.advance(automatic=True), third)
+        playlist.sort('name')
+        self.assertEqual(playlist.items[1:3], [third, first])
+        self.assertEqual(playlist.current, third)
+        playlist.sort('newest')
+        self.assertEqual(playlist.items[:3], [third, second, first])
+        playlist.sort('oldest')
+        self.assertEqual(playlist.items[-3:], [first, second, third])
+
     def test_shuffle_visits_each_track_then_stops_and_previous_uses_history(self):
         p = Playlist()
         p.add(['1.wav', '2.wav', '3.wav', '4.wav'])

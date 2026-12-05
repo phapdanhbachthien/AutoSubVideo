@@ -3,6 +3,9 @@ from array import array
 import math
 import threading
 
+import av
+from av.error import BlockingIOError, EOFError
+
 from PySide6.QtCore import QObject, Signal, QIODevice
 from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioOutput, QAudioSink, QMediaDevices, QMediaPlayer
 
@@ -15,8 +18,7 @@ class GainProcessor:
         self.reset()
 
     def reset(self):
-        self._tail = []
-        self._phase = 0.0
+        self._graph = None
 
     @staticmethod
     def limit(value):
@@ -29,7 +31,7 @@ class GainProcessor:
             return value
         return math.copysign(.9 + .1 * (1 - math.exp(-min(100, (magnitude - .9) / .1))), value)
 
-    def process(self, data, audio_format):
+    def process(self, data, audio_format, *, final=False):
         spec = {QAudioFormat.Float: ('f', 1.0, 0), QAudioFormat.Int16: ('h', 32768.0, 0),
                 QAudioFormat.Int32: ('i', 2147483648.0, 0), QAudioFormat.UInt8: ('B', 128.0, 128)}
         kind, scale, offset = spec[audio_format.sampleFormat()]
@@ -38,28 +40,53 @@ class GainProcessor:
         frame_size = samples.itemsize * channels
         samples.frombytes(data[:len(data)//frame_size*frame_size])
         values = [(value-offset)/scale for value in samples]
-        if not math.isclose(self.rate, 1.0):
-            values = self._tail + values
-            frames = len(values)//channels
-            result = []
-            phase = self._phase
-            while phase < frames-1:
-                index = int(phase)
-                fraction = phase-index
-                for channel in range(channels):
-                    first = values[index*channels+channel]
-                    second = values[(index+1)*channels+channel]
-                    result.append(first+(second-first)*fraction)
-                phase += self.rate
-            self._phase = phase-max(0,frames-1)
-            self._tail = values[-channels:] if frames else []
-            values = result
+        if self.rate != 1.0:
+            values = self.stretch(values, audio_format.sampleRate(), channels, final)
         gain = 0.0 if self.muted else self.gain
         boosted = [0.0]*len(values) if gain==0 else [self.limit(value*gain) for value in values]
         if kind == 'f':
             return array('f', boosted).tobytes()
         low, high = (-int(scale), int(scale)-1) if not offset else (0, 255)
         return array(kind, (max(low,min(high,round(value*scale+offset))) for value in boosted)).tobytes()
+
+
+    def stretch(self, values, sample_rate, channels, final):
+        if values:
+            frame = av.AudioFrame(format='flt', layout=f'{channels}c', samples=len(values)//channels)
+            frame.sample_rate = sample_rate
+            frame.planes[0].update(array('f', values).tobytes())
+            if self._graph is None:
+                graph = av.filter.Graph()
+                source = graph.add_abuffer(sample_rate=sample_rate, format='flt',
+                                           layout=frame.layout.name)
+                rate = self.rate
+                # Keep each stage in atempo's interpolation range.
+                while rate < .5 or rate > 2:
+                    step = .5 if rate < .5 else 2
+                    stage = graph.add('atempo', str(step))
+                    source.link_to(stage)
+                    source = stage
+                    rate /= step
+                stage = graph.add('atempo', str(rate))
+                source.link_to(stage)
+                stage.link_to(graph.add('abuffersink'))
+                graph.configure()
+                self._graph = graph
+            self._graph.push(frame)
+        if self._graph is None:
+            return []
+        if final:
+            self._graph.push(None)
+        output = array('f')
+        try:
+            while True:
+                frame = self._graph.pull()
+                output.frombytes(bytes(frame.planes[0])[:frame.samples*channels*output.itemsize])
+        except (BlockingIOError, EOFError):
+            pass
+        if final:
+            self.reset()
+        return output
 
 
 class AudioRing(QIODevice):
@@ -178,16 +205,19 @@ class SoftwareAudioOutput(QObject):
             self.reset()
 
     def receive(self,buffer):
-        if not buffer.isValid():
+        raw = b''
+        valid = buffer.isValid()
+        if valid:
+            start = buffer.startTime()
+            if start + buffer.duration() <= self._minimum_time:
+                return
+            raw = bytes(buffer.constData())
+            if start < self._minimum_time:
+                frames = round((self._minimum_time-start)*self.format.sampleRate()/1000000)
+                raw = raw[frames*self.format.bytesPerFrame():]
+        data = self.processor.process(raw, self.format, final=not valid)
+        if not data:
             return
-        start, end = buffer.startTime(), buffer.startTime()+buffer.duration()
-        if end <= self._minimum_time:
-            return
-        raw = bytes(buffer.constData())
-        if start < self._minimum_time:
-            frames = round((self._minimum_time-start)*self.format.sampleRate()/1000000)
-            raw = raw[frames*self.format.bytesPerFrame():]
-        data = self.processor.process(raw,self.format)
         self.processedBuffer.emit(data)
         if not self.sink:
             return
