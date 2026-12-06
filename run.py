@@ -1,4 +1,4 @@
-from player.app import main
+from player.startup import main
 
 if __name__ == '__main__':
     main()

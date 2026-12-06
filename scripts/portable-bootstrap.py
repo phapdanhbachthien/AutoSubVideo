@@ -14,7 +14,7 @@ stream=(logs/'startup.log').open('a',encoding='utf-8',buffering=1)
 sys.stdout=stream
 sys.stderr=stream
 try:
-    from player.app import main
+    from player.startup import main
     main()
 except BaseException:
     traceback.print_exc()

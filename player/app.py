@@ -1,7 +1,6 @@
 from pathlib import Path
 import json
 import os
-import sys
 
 os.environ.setdefault('QT_MEDIA_BACKEND', 'ffmpeg')
 
@@ -839,21 +838,3 @@ class MainWindow(QMainWindow):
     def moveEvent(self,event):
         super().moveEvent(event)
         if hasattr(self,'subtitle'):self.subtitle.position_overlay()
-
-
-def main():
-    if sys.platform=='win32':
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('BachThien.MediaPlayer.Cyber')
-    app = QApplication(sys.argv)
-    app.setWindowIcon(QIcon(str(ASSETS/'app-icon.ico')))
-    app.setApplicationName(APP_NAME)
-    app.setApplicationDisplayName(f'{APP_NAME} v{VERSION}')
-    app.setApplicationVersion(VERSION)
-    app.setOrganizationName('BachThien')
-    paths = [arg for arg in sys.argv[1:] if not arg.startswith('-')]
-    window = MainWindow(restore_playback=not paths)
-    window.show()
-    if paths:
-        window.add_sources(paths, autoplay=True)
-    sys.exit(app.exec())
