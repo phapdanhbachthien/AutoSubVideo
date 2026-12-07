@@ -98,13 +98,13 @@ def main():
     shutil.copytree(root/'assets',output/'assets')
     shutil.copyfile(root/'scripts/portable-bootstrap.py',output/'launch.py')
     shutil.copyfile(root/'scripts/portable-diagnose.py',output/'diagnose.py')
-    shutil.copyfile(args.launcher,output/'ThienMediaPlayer.exe')
+    shutil.copyfile(args.launcher,output/'BachThienPlayer.exe')
     for name in ('README.md','THIRD_PARTY.md'):
         shutil.copyfile(root/name,output/name)
     (output/'Kiem-tra.cmd').write_bytes(b'@echo off\r\ncd /d "%~dp0"\r\n"python\\python.exe" "diagnose.py"\r\npause\r\n')
     (output/'HUONG-DAN.txt').write_text(
         f'{APP_NAME} v{VERSION} — Windows 10/11 x64\n\n'
-        'Giải nén TOÀN BỘ ZIP, mở ThienMediaPlayer.exe. Không cần cài Python riêng.\n'
+        'Giải nén TOÀN BỘ ZIP, mở BachThienPlayer.exe. Không cần cài Python riêng.\n'
         'Giữ thư mục python và player cạnh executable.\n'
         'Mở tệp / thư mục hoặc kéo thả nhạc, video. Space: phát/tạm dừng; F11: toàn màn hình.\n'
         'Âm lượng 0–500%, Ctrl+0 về 100%. Logo Bách Thiện Audio.\n'

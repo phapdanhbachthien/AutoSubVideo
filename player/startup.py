@@ -11,6 +11,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from . import APP_NAME, VERSION
+from .library import filename_sort_key
 
 
 class OpenRequests(QObject):
@@ -27,6 +28,7 @@ class OpenRequests(QObject):
         self.server.setSocketOptions(QLocalServer.UserAccessOption)
         self.server.newConnection.connect(self.accept)
         self.pending = []
+        self.inbox_batches = []
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(1000)
@@ -91,8 +93,26 @@ class OpenRequests(QObject):
         if paths or not self.timer.isActive():
             self.timer.start()
 
+    def collect_inbox(self, inbox):
+        for request in inbox.glob('*.request'):
+            try:
+                paths = request.read_bytes().decode('utf-16-le').rstrip('\0').split('\0')
+                request.unlink()
+            except (OSError, UnicodeError):
+                continue
+            if paths and paths[0]:
+                self.inbox_batches.append(paths)
+                self.timer.start()
+
     def flush(self):
         paths, self.pending = self.pending, []
+        batches, self.inbox_batches = self.inbox_batches, []
+        if len(batches) > 1 and all(len(batch) == 1 for batch in batches):
+            files = [Path(batch[0]) for batch in batches]
+            if len({path.parent for path in files}) == 1:
+                batches.sort(key=lambda batch: filename_sort_key(Path(batch[0]).name))
+        paths.extend(path for batch in batches for path in batch)
+
         self.batch_ready.emit(paths)
 
     def close(self):
@@ -122,7 +142,14 @@ def main():
         from .app import ASSETS, MainWindow
 
         app.setWindowIcon(QIcon(str(ASSETS / 'app-icon.ico')))
-        window = MainWindow(restore_playback=not paths)
+        local_data = os.getenv('LOCALAPPDATA') if sys.platform == 'win32' else None
+        inbox = Path(local_data) / 'BachThienPlayer-Inbox' if local_data else None
+        inbox_timer = QTimer(requests)
+        if inbox is not None:
+            inbox_timer.timeout.connect(lambda: requests.collect_inbox(inbox))
+            requests.collect_inbox(inbox)
+            inbox_timer.start(100)
+        window = MainWindow(restore_playback=not (paths or requests.inbox_batches))
         window.show()
 
         def open_batch(batch):
