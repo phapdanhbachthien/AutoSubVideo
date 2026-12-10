@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFrame, QLabe
     QListWidgetItem, QLineEdit, QFileDialog, QMessageBox, QInputDialog, QStackedLayout,
     QAbstractItemView, QStyle, QSpinBox, QDialog, QFormLayout, QFileSystemModel,
     QListView, QTreeView)
-from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaMetaData
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaMetaData, QVideoFrame
 from PySide6.QtMultimediaWidgets import QVideoWidget
 
 from . import APP_NAME, VERSION
@@ -20,6 +20,7 @@ from .library import (Playlist, MEDIA_EXTENSIONS, SEEK_SECONDS, seek_target, tim
 from .resume import read_resume, write_resume
 from .theme import STYLE as CYBER_STYLE, CyberBackground, CyberPanel
 from .audio import SoftwareAudioOutput
+from .video_scan import VideoScan
 
 ASSETS=Path(__file__).resolve().parent.parent/'assets'
 
@@ -169,6 +170,7 @@ class MainWindow(QMainWindow):
         self.seeking_buttons = []
         self.player = QMediaPlayer(self)
         self.audio = SoftwareAudioOutput(self.player,self)
+        self.scan = VideoScan(self)
         self._build_ui()
         self._menus()
         self._connect()
@@ -291,9 +293,12 @@ class MainWindow(QMainWindow):
         self.repeat.addItems(['Không lặp', 'Lặp danh sách', 'Lặp một bài'])
         controls.addWidget(self.repeat)
         self.speed = QComboBox()
-        self.speed.addItems(['0.25×', '0.5×', '0.75×', '1×', '1.25×', '1.5×', '1.75×', '2×', '3×', '4×'])
+        self.speed.addItems(['0.25×', '0.5×', '0.75×', '1×', '1.25×', '1.5×', '1.75×', '2×', '3×', '4×',
+                             '5×', '10×', '20×', '50×', '100×',
+                             '−1×', '−2×', '−5×', '−10×', '−20×', '−50×', '−100×', 'Tùy chỉnh…'])
         self.speed.setCurrentText('1×')
-        self.speed.setToolTip('Tốc độ phát')
+        self.speed.setToolTip('Tốc độ video từ −100× đến 100×. Chế độ xem nhanh và phát ngược tắt tiếng.')
+        self.current_rate = 1
         controls.addWidget(self.speed)
         controls.addStretch()
         self.mute = self._button('Âm thanh', self.toggle_mute, controls, 'M · Bật/tắt tiếng')
@@ -379,8 +384,12 @@ class MainWindow(QMainWindow):
         self.timeline.sliderMoved.connect(lambda value: self.elapsed.setText(time_label(value)))
         self.volume.valueChanged.connect(self.set_volume)
         self.speed.currentTextChanged.connect(self.change_rate)
+        self.scan.frame_ready.connect(lambda image: self.video.videoSink().setVideoFrame(QVideoFrame(image)))
+        self.scan.position_changed.connect(self.position_changed)
+        self.scan.playing_changed.connect(lambda playing: self.play_button.setText('⏸ Tạm dừng' if playing else '▶ Phát'))
+        self.scan.error.connect(lambda error: self.statusBar().showMessage('Không xem nhanh được video: ' + error))
         self.player.durationChanged.connect(self.duration_changed)
-        self.player.positionChanged.connect(self.position_changed)
+        self.player.positionChanged.connect(lambda position: self.position_changed(position) if not self.scan.path else None)
         self.player.playbackStateChanged.connect(self.state_changed)
         self.player.mediaStatusChanged.connect(self.media_status)
         self.player.seekableChanged.connect(self.seekable_changed)
@@ -440,7 +449,7 @@ class MainWindow(QMainWindow):
     def save_position(self):
         if self.remember.isChecked() and self.player.source().isValid():
             if not self.pending_position and not (self.player.playbackState() == QMediaPlayer.StoppedState and self.player.position() == 0):
-                write_resume(self.settings, self.player.source(), self.player.position())
+                write_resume(self.settings, self.player.source(), self.current_position())
 
     def save_session(self):
         self.save_position()
@@ -459,8 +468,16 @@ class MainWindow(QMainWindow):
             if value < self.player.duration():
                 self.set_position(value)
 
+    def reset_scan(self):
+        if self.scan.path:
+            self.scan.stop()
+            self.player.setVideoOutput(self.video)
+            self.change_rate('1×')
+            self.select_speed(1)
+
     def play_uri(self, uri):
         self.save_position()
+        self.reset_scan()
         self.audio.reset()
         self.captions = []
         self.subtitle.clear()
@@ -477,7 +494,12 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage('Đang mở: ' + source_title(uri))
 
     def toggle_play(self):
-        if self.player.playbackState() == QMediaPlayer.PlayingState:
+        if self.scan.path:
+            if not self.scan.playing and ((self.scan.rate < 0 and self.scan.position <= 0)
+                                           or (self.scan.rate > 0 and self.scan.position >= self.scan.duration)):
+                self.scan.seek(self.scan.duration if self.scan.rate < 0 else 0)
+            self.scan.set_playing(not self.scan.playing)
+        elif self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.pause()
         elif self.player.source().isValid():
             self.player.play()
@@ -488,6 +510,10 @@ class MainWindow(QMainWindow):
 
     def stop(self):
         self.save_session()
+        if self.scan.path:
+            self.scan.set_playing(False)
+            self.scan.seek(0)
+            return
         self.audio.reset()
         self.player.stop()
         self.set_position(0)
@@ -499,7 +525,10 @@ class MainWindow(QMainWindow):
         if uri:
             if self.player.source().toString() == uri:
                 self.set_position(0)
-                self.player.play()
+                if self.scan.path:
+                    self.scan.set_playing(True)
+                else:
+                    self.player.play()
             else:
                 self.play_uri(uri)
 
@@ -510,7 +539,7 @@ class MainWindow(QMainWindow):
             self.pending_position = 0
             source=self.player.source()
             def advance_if_ended():
-                if self.player.source()==source and self.player.mediaStatus()==QMediaPlayer.EndOfMedia:
+                if not self.scan.path and self.player.source()==source and self.player.mediaStatus()==QMediaPlayer.EndOfMedia:
                     self.next_track(1, automatic=True)
             QTimer.singleShot(self.audio.pending_milliseconds()+10,self,advance_if_ended)
 
@@ -537,18 +566,62 @@ class MainWindow(QMainWindow):
         self.set_position(self.timeline.value())
         self.scrubbing = False
 
+    def current_position(self):
+        return self.scan.position if self.scan.path else self.player.position()
+
     def seek_by(self, milliseconds):
         if self.player.isSeekable():
-            self.set_position(seek_target(self.player.position(), milliseconds, self.player.duration()))
+            self.set_position(seek_target(self.current_position(), milliseconds, self.player.duration()))
 
     def set_position(self,value):
+        if self.scan.path:
+            self.scan.seek(value)
+            return
         self.audio.reset(value)
         self.player.setPosition(value)
 
-    def change_rate(self,text):
-        rate=float(text.rstrip('×'))
-        self.audio.setRate(rate)
-        self.player.setPlaybackRate(rate)
+    def select_speed(self, rate):
+        label = f'{rate:g}×'.replace('-', '−')
+        self.speed.blockSignals(True)
+        if self.speed.findText(label) < 0:
+            self.speed.insertItem(self.speed.count() - 1, label)
+        self.speed.setCurrentText(label)
+        self.speed.blockSignals(False)
+
+    def change_rate(self, text):
+        if text == 'Tùy chỉnh…':
+            rate, accepted = QInputDialog.getDouble(
+                self, 'Tốc độ video', 'Số dương phát xuôi, số âm phát ngược',
+                self.current_rate, -100, 100, 2)
+            if not accepted or not (1 <= abs(rate) or .25 <= rate < 1):
+                self.select_speed(self.current_rate)
+                return
+            self.select_speed(rate)
+        else:
+            rate = float(text.rstrip('×').replace('−', '-'))
+        if rate < 0 or rate > 4:
+            if not (self.player.source().isLocalFile() and self.player.hasVideo() and self.player.isSeekable()):
+                self.select_speed(self.current_rate)
+                self.statusBar().showMessage('Mở video trên máy để dùng chế độ xem nhanh hoặc phát ngược.')
+                return
+            position = self.current_position()
+            playing = self.scan.playing if self.scan.path else self.player.playbackState() == QMediaPlayer.PlayingState
+            self.player.pause()
+            self.player.setVideoOutput(None)
+            self.scan.start(self.player.source().toLocalFile(), position, self.player.duration(), rate, playing)
+            self.subtitle.clear()
+            self.statusBar().showMessage('Chế độ xem video theo khung hình · Tắt tiếng')
+        else:
+            if self.scan.path:
+                position, playing = self.scan.position, self.scan.playing
+                self.scan.stop()
+                self.player.setVideoOutput(self.video)
+                self.set_position(position)
+                if playing:
+                    self.player.play()
+            self.audio.setRate(rate)
+            self.player.setPlaybackRate(rate)
+        self.current_rate = rate
 
     def seekable_changed(self, value):
         QTimer.singleShot(0, self, self.apply_resume)
@@ -605,6 +678,8 @@ class MainWindow(QMainWindow):
             return
         changed = self.queue.remove(rows)
         if changed:
+            self.save_position()
+            self.reset_scan()
             self.player.stop()
             self.player.setSource(QUrl())
             self.now.setText('Bài đang phát đã được bỏ khỏi danh sách')
@@ -612,6 +687,7 @@ class MainWindow(QMainWindow):
 
     def clear_queue(self):
         self.save_position()
+        self.reset_scan()
         self.player.stop()
         self.player.setSource(QUrl())
         self.queue = Playlist()
@@ -723,7 +799,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage('Đã lưu khung hình: ' + path if image.save(path) else 'Không lưu được ảnh.')
 
     def go_to(self):
-        seconds, ok = QInputDialog.getInt(self, 'Đi đến thời gian', 'Số giây từ đầu tệp:', self.player.position()//1000, 0, self.player.duration()//1000)
+        seconds, ok = QInputDialog.getInt(self, 'Đi đến thời gian', 'Số giây từ đầu tệp:', self.current_position()//1000, 0, self.player.duration()//1000)
         if ok and self.player.isSeekable():
             self.set_position(seconds*1000)
 
@@ -830,6 +906,7 @@ class MainWindow(QMainWindow):
         self.resume_timer.stop()
         self.settings.setValue('volume', self.volume.value())
         self.save_session()
+        self.scan.close()
         self.audio.reset()
         self.player.stop()
         QApplication.instance().removeEventFilter(self)
