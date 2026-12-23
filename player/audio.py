@@ -145,24 +145,51 @@ class SoftwareAudioOutput(QObject):
         self.clock_output = QAudioOutput(self)
         self.clock_output.setVolume(0.0)
         player.setAudioOutput(self.clock_output)
-        device = QMediaDevices.defaultAudioOutput()
-        self.format = device.preferredFormat() if not device.isNull() else QAudioFormat()
-        if not self.format.isValid():
-            self.format.setSampleRate(48000)
-            self.format.setChannelCount(2)
-            self.format.setSampleFormat(QAudioFormat.Float)
-        self.buffer_output = QAudioBufferOutput(self.format,self)
-        player.setAudioBufferOutput(self.buffer_output)
-        self.buffer_output.audioBufferReceived.connect(self.receive)
         self.ring = AudioRing(self)
-        self.sink = None if device.isNull() else QAudioSink(device,self.format,self)
-        if self.sink:
-            self.sink.setVolume(1.0)
-            self.sink.setBufferSize(self.format.bytesForDuration(150000))
+        self.sink = None
+        self.buffer_output = None
+        self.format = QAudioFormat()
+        self.device_id = None
         self._started = False
         self._minimum_time = 0
+        self.devices = QMediaDevices(self)
+        self.devices.audioOutputsChanged.connect(self.update_output)
+        self.update_output()
         player.sourceChanged.connect(lambda _:self.reset())
         player.playbackStateChanged.connect(self.playback_state)
+
+    def update_output(self):
+        device = self.devices.defaultAudioOutput()
+        device_id = bytes(device.id())
+        if device_id == self.device_id:
+            return
+
+        self.reset(self.player.position())
+        if self.sink is not None:
+            self.sink.deleteLater()
+            self.sink = None
+
+        audio_format = device.preferredFormat() if not device.isNull() else self.format
+        if not audio_format.isValid():
+            audio_format.setSampleRate(48000)
+            audio_format.setChannelCount(2)
+            audio_format.setSampleFormat(QAudioFormat.Float)
+        if self.buffer_output is None or audio_format != self.format:
+            previous_output = self.buffer_output
+            self.format = audio_format
+            self.buffer_output = QAudioBufferOutput(self.format, self)
+            self.buffer_output.audioBufferReceived.connect(self.receive)
+            self.player.setAudioBufferOutput(self.buffer_output)
+            if previous_output is not None:
+                previous_output.audioBufferReceived.disconnect(self.receive)
+                previous_output.deleteLater()
+
+        if not device.isNull():
+            self.sink = QAudioSink(device, self.format, self)
+            self.sink.setVolume(1.0)
+            self.sink.setBufferSize(self.format.bytesForDuration(150000))
+        self.device_id = device_id
+        self.clock_output.setDevice(device)
 
     def setVolume(self,volume):
         self.processor.gain = max(0.0,min(5.0,float(volume)))
@@ -208,6 +235,8 @@ class SoftwareAudioOutput(QObject):
         raw = b''
         valid = buffer.isValid()
         if valid:
+            if buffer.format() != self.format:
+                return
             start = buffer.startTime()
             if start + buffer.duration() <= self._minimum_time:
                 return
