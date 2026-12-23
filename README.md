@@ -1,10 +1,12 @@
-# Bách Thiện Xuyên Không Vạn Giới MP3 MP4 v0.4.4
+# Bách Thiện Xuyên Không Vạn Giới MP3 MP4 v0.4.5
 
-[Tải Windows x64 portable](https://github.com/phapdanhbachthien/AutoSubVideo/releases/download/bach-thien-xuyen-khong-van-gioi-v0.4.4/BachThienXuyenKhongVanGioi-MP3-MP4-v0.4.4-Windows-x64.zip)
+[Tải Windows x64 portable](https://github.com/phapdanhbachthien/AutoSubVideo/releases/download/bach-thien-xuyen-khong-van-gioi-v0.4.5/BachThienXuyenKhongVanGioi-MP3-MP4-v0.4.5-Windows-x64.zip)
 
 Ứng dụng Windows riêng để nghe nhạc và xem video, không phụ thuộc AutoSubVideo. Giao diện cyberpunk tiếng Việt: nền lưới đen tím, neon cyan/hồng, khung vát góc và nút phát vàng neon. Qt 6 / FFmpeg xử lý media; hiệu ứng giao diện tĩnh không che vùng video.
 
-## Bản 0.4.4
+## Bản 0.4.5
+
+- Âm thanh chuyển theo thiết bị đầu ra mặc định của Windows ngay trong lúc phát.
 
 - Menu tốc độ có các mức xem nhanh đến 100× và phát ngược từ −1× đến −100×. Chọn **Tùy chỉnh…** để nhập tốc độ. Với video trên máy, chế độ xem theo khung hình tắt tiếng ở tốc độ ngược hoặc trên 4×.
 
@@ -36,7 +38,7 @@ Các định dạng thông dụng: MP4/MKV/MOV/AVI/WebM/WMV/MPEG/TS; MP3/FLAC/WA
 
 ## Dùng gói Windows portable
 
-1. Giải nén toàn bộ `BachThienXuyenKhongVanGioi-MP3-MP4-v0.4.4-Windows-x64.zip`.
+1. Giải nén toàn bộ `BachThienXuyenKhongVanGioi-MP3-MP4-v0.4.5-Windows-x64.zip`.
 2. Mở `BachThienPlayer.exe`. Giữ thư mục `python` và `player` cạnh file EXE; không cần cài Python riêng.
 3. Bấm **Mở tệp**, **Mở thư mục** hoặc kéo nhạc/video vào cửa sổ. Playlist mở bài bằng nhấp đôi hoặc Enter.
 4. Nếu có lỗi khởi động, chạy `Kiem-tra.cmd`; kết quả ở `diagnostics.json`. Log ở `%LOCALAPPDATA%\ThienMediaPlayer\logs\startup.log`.

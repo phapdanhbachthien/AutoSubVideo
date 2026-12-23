@@ -169,7 +169,9 @@ class SoftwareAudioOutput(QObject):
             self.sink.deleteLater()
             self.sink = None
 
-        audio_format = device.preferredFormat() if not device.isNull() else self.format
+        audio_format = self.format
+        if not device.isNull() and not device.isFormatSupported(audio_format):
+            audio_format = device.preferredFormat()
         if not audio_format.isValid():
             audio_format.setSampleRate(48000)
             audio_format.setChannelCount(2)
